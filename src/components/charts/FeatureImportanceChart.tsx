@@ -1,8 +1,9 @@
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 
-// Mock feature importance data
-const featureData = [
+type FeatureImportance = { feature: string; importance: number }
+
+const defaultFeatureData: FeatureImportance[] = [
   { feature: 'Temperature', importance: 42 },
   { feature: 'Pressure', importance: 28 },
   { feature: 'Vibration', importance: 15 },
@@ -11,7 +12,8 @@ const featureData = [
   { feature: 'Fuel Flow', importance: 3 },
 ]
 
-export default function FeatureImportanceChart() {
+export default function FeatureImportanceChart({ data }: { data?: FeatureImportance[] }) {
+  const featureData = data && data.length ? data : defaultFeatureData
   return (
     <Card className="glass-card dark:bg-sky-900">
       <CardHeader>

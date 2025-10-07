@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { motion } from "framer-motion"
 import { 
   Search, 
@@ -10,7 +10,8 @@ import {
   Clock,
   TrendingUp,
   Calendar,
-  MoreHorizontal
+  MoreHorizontal,
+  FileText
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -32,58 +33,10 @@ import {
 } from "@/components/ui/dropdown-menu"
 import TimeSeriesChart from "@/components/charts/TimeSeriesChart"
 import RULComparisonChart from "@/components/charts/RULComparisonChart"
-import FeatureImportanceChart from "@/components/charts/FeatureImportanceChart"
 import RULDistributionChart from "@/components/charts/RULDistributionChart"
-import ThresholdGauge from "@/components/charts/ThresholdGauge"
+// Removed ThresholdGauge cards per request
 
-// Mock data for predictions history
-const mockPredictions = [
-  {
-    id: "ENG-001",
-    engineId: "N747BA-001",
-    timestamp: "2024-01-15 14:30",
-    rul: 145,
-    confidence: 87,
-    riskLevel: "low",
-    status: "active"
-  },
-  {
-    id: "ENG-002", 
-    engineId: "N320AB-002",
-    timestamp: "2024-01-15 13:45",
-    rul: 62,
-    confidence: 92,
-    riskLevel: "medium",
-    status: "maintenance_due"
-  },
-  {
-    id: "ENG-003",
-    engineId: "N777XY-003", 
-    timestamp: "2024-01-15 12:20",
-    rul: 28,
-    confidence: 94,
-    riskLevel: "high",
-    status: "critical"
-  },
-  {
-    id: "ENG-004",
-    engineId: "N380QR-004",
-    timestamp: "2024-01-15 11:15",
-    rul: 189,
-    confidence: 85,
-    riskLevel: "low",
-    status: "active"
-  },
-  {
-    id: "ENG-005",
-    engineId: "N787ST-005",
-    timestamp: "2024-01-15 10:30",
-    rul: 75,
-    confidence: 89,
-    riskLevel: "medium",
-    status: "monitoring"
-  }
-]
+const API_BASE = "http://localhost:8000"
 
 const getRiskBadge = (level: string) => {
   switch (level) {
@@ -115,18 +68,123 @@ const getStatusBadge = (status: string) => {
 
 export default function Dashboard() {
   const [searchTerm, setSearchTerm] = useState("")
+  const [predictions, setPredictions] = useState<any[]>([])
+  const [rulDistribution, setRulDistribution] = useState<any[] | null>(null)
+  const [rulComparison, setRulComparison] = useState<any[] | null>(null)
+  const [timeSeries, setTimeSeries] = useState<any[] | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const [hasDataset, setHasDataset] = useState(false)
 
-  const filteredPredictions = mockPredictions.filter(prediction =>
-    prediction.engineId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    prediction.id.toLowerCase().includes(searchTerm.toLowerCase())
+  const filteredPredictions = predictions.filter((prediction) =>
+    (prediction.engineId || prediction.id || "")
+      .toString()
+      .toLowerCase()
+      .includes(searchTerm.toLowerCase())
   )
 
   const stats = {
-    totalEngines: mockPredictions.length,
-    criticalEngines: mockPredictions.filter(p => p.riskLevel === 'high').length,
-    avgRUL: Math.floor(mockPredictions.reduce((acc, p) => acc + p.rul, 0) / mockPredictions.length),
-    avgConfidence: Math.floor(mockPredictions.reduce((acc, p) => acc + p.confidence, 0) / mockPredictions.length)
+    totalEngines: predictions.length,
+    criticalEngines: predictions.filter((p) => p.riskLevel === "high").length,
+    avgRUL:
+      predictions.length > 0
+        ? Math.floor(predictions.reduce((acc, p) => acc + (p.rul || 0), 0) / predictions.length)
+        : 0,
+    avgConfidence:
+      predictions.length > 0
+        ? Math.floor(predictions.reduce((acc, p) => acc + (p.confidence || 0), 0) / predictions.length)
+        : 0,
   }
+
+  // Fetch data from backend
+  const fetchAll = async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const [engRes, compRes, distRes, tsRes] = await Promise.all([
+        fetch(`${API_BASE}/api/engine-metrics`),
+        fetch(`${API_BASE}/api/predicted-vs-actual`),
+        fetch(`${API_BASE}/api/rul-distribution`),
+        fetch(`${API_BASE}/api/time-series`),
+      ])
+
+      // engine-metrics -> { summary: { total_engines, critical_engines, avg_rul, avg_confidence }, predictions: [] }
+      if (!engRes.ok) throw new Error(`engine-metrics ${engRes.status}`)
+      const engJson = await engRes.json()
+      const engPreds = Array.isArray(engJson.predictions) ? engJson.predictions : []
+      const hasData = engPreds.length > 0
+      setHasDataset(hasData)
+      setPredictions(hasData ? engPreds : [])
+
+      // predicted-vs-actual -> { engine_ids: [], actual_rul: [], predicted_rul: [] }
+      if (compRes.ok && hasData) {
+        const cjson = await compRes.json()
+        if (Array.isArray(cjson.engine_ids) && Array.isArray(cjson.predicted_rul) && Array.isArray(cjson.actual_rul)) {
+          const comp = cjson.engine_ids.map((id: string, i: number) => ({ engine: id, predicted: cjson.predicted_rul[i] || 0, actual: cjson.actual_rul[i] || 0 }))
+          setRulComparison(comp)
+        } else {
+          setRulComparison(null)
+        }
+      } else {
+        setRulComparison(null)
+      }
+
+      // rul-distribution -> { bins: [], counts: [] }
+      if (distRes.ok && hasData) {
+        const djson = await distRes.json()
+        if (Array.isArray(djson.bins) && Array.isArray(djson.counts)) {
+          const dist = djson.bins.map((b: string, i: number) => ({ range: b, count: djson.counts[i] || 0 }))
+          setRulDistribution(dist)
+        } else {
+          setRulDistribution(null)
+        }
+      } else {
+        setRulDistribution(null)
+      }
+
+      // time-series -> { engineId, series: [ { cycle, sensor1, ... } ] }
+      if (tsRes.ok && hasData) {
+        const tjson = await tsRes.json()
+        if (Array.isArray(tjson.series)) {
+          setTimeSeries(tjson.series)
+        } else {
+          setTimeSeries(null)
+        }
+      } else {
+        setTimeSeries(null)
+      }
+    } catch (err: any) {
+      console.error("Dashboard data fetch error:", err)
+      setError(`Failed to fetch dashboard data: ${err.message}`)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // after a successful upload, poll briefly to reflect new data even if backend takes a moment
+  const refreshWithShortPolling = async () => {
+    await fetchAll()
+    let attempts = 0
+    while (attempts < 4) {
+      attempts += 1
+      // if we already have some predictions or time-series, stop polling
+      if ((predictions && predictions.length > 0) || (timeSeries && timeSeries.length > 0)) {
+        break
+      }
+      await new Promise((r) => setTimeout(r, 1500))
+      await fetchAll()
+    }
+  }
+
+  useEffect(() => {
+    // On page load, ensure dashboard starts empty until a dataset is uploaded
+    setHasDataset(false)
+    setPredictions([])
+    setTimeSeries(null)
+    setRulComparison(null)
+    setRulDistribution(null)
+  }, [])
 
   return (
     <div className="min-h-screen bg-blue-300 dark:bg-sky-950 py-12">
@@ -145,104 +203,127 @@ export default function Dashboard() {
           </p>
         </motion.div>
 
-        {/* Stats Grid */}
+        {/* Upload & Stats */}
+        <div className="mb-6 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
+          <div className="flex items-center gap-3">
+            <input
+              id="dataset-upload"
+              type="file"
+              accept=".csv"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0]
+                if (!file) return
+                setUploading(true)
+                setError(null)
+                try {
+                  const fd = new FormData()
+                  fd.append("file", file)
+                  const res = await fetch(`${API_BASE}/api/ingest-dataset`, { method: 'POST', body: fd })
+                  if (!res.ok) throw new Error(`Upload failed: ${res.status}`)
+                  await refreshWithShortPolling()
+                } catch (err: any) {
+                  setError(err.message || 'Upload failed')
+                } finally {
+                  setUploading(false)
+                  // allow re-uploading the same file
+                  e.currentTarget.value = ''
+                }
+              }}
+            />
+            <label
+              htmlFor="dataset-upload"
+              className="cursor-pointer inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-teal-400 text-white shadow-md hover:bg-teal-500 active:scale-[0.99] transition-colors"
+            >
+              <FileText className="h-5 w-5" />
+              <span className="font-semibold">Choose File</span>
+            </label>
+            {uploading && <span className="text-sm text-muted-foreground">Processing dataset...</span>}
+          </div>
+          {error && <span className="text-sm text-destructive">{error}</span>}
+        </div>
+
+        {hasDataset && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6, delay: 0.2 }}
+            className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4 mb-8 "
+          >
+            <Card className="glass-card dark:bg-sky-900">
+              <CardContent className="p-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-medium text-muted-foreground">Total Engines</p>
+                    <p className="text-2xl font-bold text-foreground">{stats.totalEngines}</p>
+                  </div>
+                  <div className="h-12 w-12 rounded-lg bg-primary/10 flex items-center justify-center">
+                    <TrendingUp className="h-6 w-6 text-primary" />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="glass-card dark:bg-sky-900">
+              <CardContent className="p-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-medium text-muted-foreground">Critical Engines</p>
+                    <p className="text-2xl font-bold text-destructive">{stats.criticalEngines}</p>
+                  </div>
+                  <div className="h-12 w-12 rounded-lg bg-destructive/10 flex items-center justify-center">
+                    <AlertTriangle className="h-6 w-6 text-destructive" />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="glass-card dark:bg-sky-900">
+              <CardContent className="p-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-medium text-muted-foreground">Avg RUL</p>
+                    <p className="text-2xl font-bold text-foreground">{stats.avgRUL}</p>
+                    <p className="text-xs text-muted-foreground">cycles</p>
+                  </div>
+                  <div className="h-12 w-12 rounded-lg bg-success/10 flex items-center justify-center">
+                    <Clock className="h-6 w-6 text-success" />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="glass-card dark:bg-sky-900">
+              <CardContent className="p-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-medium text-muted-foreground">Avg Confidence</p>
+                    <p className="text-2xl font-bold text-foreground">{stats.avgConfidence}%</p>
+                  </div>
+                  <div className="h-12 w-12 rounded-lg bg-accent/10 flex items-center justify-center">
+                    <CheckCircle className="h-6 w-6 text-accent" />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </motion.div>
+        )}
+
+        {/* Charts - stacked vertically */}
+        {hasDataset && (
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, delay: 0.2 }}
-          className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4 mb-8 "
+          className="grid grid-cols-1 gap-8 mb-8"
         >
-          <Card className="glass-card dark:bg-sky-900">
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Total Engines</p>
-                  <p className="text-2xl font-bold text-foreground">{stats.totalEngines}</p>
-                </div>
-                <div className="h-12 w-12 rounded-lg bg-primary/10 flex items-center justify-center">
-                  <TrendingUp className="h-6 w-6 text-primary" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="glass-card dark:bg-sky-900">
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Critical Engines</p>
-                  <p className="text-2xl font-bold text-destructive">{stats.criticalEngines}</p>
-                </div>
-                <div className="h-12 w-12 rounded-lg bg-destructive/10 flex items-center justify-center">
-                  <AlertTriangle className="h-6 w-6 text-destructive" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="glass-card dark:bg-sky-900">
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Avg RUL</p>
-                  <p className="text-2xl font-bold text-foreground">{stats.avgRUL}</p>
-                  <p className="text-xs text-muted-foreground">cycles</p>
-                </div>
-                <div className="h-12 w-12 rounded-lg bg-success/10 flex items-center justify-center">
-                  <Clock className="h-6 w-6 text-success" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="glass-card dark:bg-sky-900">
-            <CardContent className="p-6">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-muted-foreground">Avg Confidence</p>
-                  <p className="text-2xl font-bold text-foreground">{stats.avgConfidence}%</p>
-                </div>
-                <div className="h-12 w-12 rounded-lg bg-accent/10 flex items-center justify-center">
-                  <CheckCircle className="h-6 w-6 text-accent" />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+          <TimeSeriesChart data={hasDataset ? timeSeries || undefined : undefined} />
+          <RULComparisonChart data={hasDataset ? rulComparison || undefined : undefined} />
+          <RULDistributionChart data={hasDataset ? rulDistribution || undefined : undefined} />
         </motion.div>
+        )}
 
-        {/* Charts Grid - Analytics Dashboard */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.2 }}
-          className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8 "
-        >
-          <TimeSeriesChart />
-          <RULComparisonChart />
-        </motion.div>
-
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.3 }}
-          className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8"
-        >
-          <FeatureImportanceChart />
-          <RULDistributionChart />
-        </motion.div>
-
-        {/* Threshold Alerts Grid */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.4 }}
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8 "
-        >
-          <ThresholdGauge value={28} threshold={100} title="Critical Engine" engineId="N777XY-003" />
-          <ThresholdGauge value={62} threshold={100} title="Medium Risk" engineId="N320AB-002" />
-          <ThresholdGauge value={145} threshold={200} title="Healthy Engine" engineId="N747BA-001" />
-          <ThresholdGauge value={189} threshold={200} title="Optimal" engineId="N380QR-004" />
-        </motion.div>
+        {/* Threshold cards removed */}
 
         {/* Main Table */}
         <motion.div
@@ -282,6 +363,7 @@ export default function Dashboard() {
             </CardHeader>
             <CardContent>
               <div className="overflow-x-auto">
+                {hasDataset && (
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -295,7 +377,7 @@ export default function Dashboard() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredPredictions.map((prediction) => (
+                    {hasDataset && filteredPredictions.map((prediction) => (
                       <TableRow key={prediction.id} className="hover:bg-muted/50">
                         <TableCell className="font-medium">{prediction.engineId}</TableCell>
                         <TableCell className="text-muted-foreground">
@@ -321,10 +403,10 @@ export default function Dashboard() {
                           </div>
                         </TableCell>
                         <TableCell>
-                          {getRiskBadge(prediction.riskLevel)}
+                          {getRiskBadge(prediction.riskLevel || prediction.risk_level || 'unknown')}
                         </TableCell>
                         <TableCell>
-                          {getStatusBadge(prediction.status)}
+                          {getStatusBadge(prediction.status || prediction.status_text || 'unknown')}
                         </TableCell>
                         <TableCell className="text-right">
                           <DropdownMenu>
@@ -351,6 +433,7 @@ export default function Dashboard() {
                     ))}
                   </TableBody>
                 </Table>
+                )}
               </div>
             </CardContent>
           </Card>

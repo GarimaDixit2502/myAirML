@@ -1,8 +1,9 @@
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 
-// Mock RUL distribution data (histogram)
-const distributionData = [
+type DistributionItem = { range: string; count: number }
+
+const defaultDistribution: DistributionItem[] = [
   { range: '0-50', count: 12 },
   { range: '51-100', count: 28 },
   { range: '101-150', count: 35 },
@@ -11,7 +12,8 @@ const distributionData = [
   { range: '251+', count: 3 },
 ]
 
-export default function RULDistributionChart() {
+export default function RULDistributionChart({ data }: { data?: DistributionItem[] }) {
+  const distributionData = data && data.length ? data : defaultDistribution
   return (
     <Card className="glass-card dark:bg-sky-900">
       <CardHeader>

@@ -1,8 +1,9 @@
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 
-// Mock predicted vs actual RUL data
-const rulData = [
+type RULItem = { engine: string; predicted: number; actual: number }
+
+const defaultRULData: RULItem[] = [
   { engine: 'ENG-001', predicted: 145, actual: 142 },
   { engine: 'ENG-002', predicted: 62, actual: 58 },
   { engine: 'ENG-003', predicted: 28, actual: 31 },
@@ -11,7 +12,8 @@ const rulData = [
   { engine: 'ENG-006', predicted: 110, actual: 115 },
 ]
 
-export default function RULComparisonChart() {
+export default function RULComparisonChart({ data }: { data?: RULItem[] }) {
+  const rulData = data && data.length ? data : defaultRULData
   return (
     <Card className="glass-card dark:bg-sky-900">
       <CardHeader>
