@@ -1,7 +1,6 @@
-Here is the complete, formatted Markdown code for your `README.md`. It has been cleaned up, structured with proper Markdown elements, syntax highlighting, and visual hierarchy so you can copy and paste it directly into your file.
 
 ```markdown
-# 🚀 AIRML — Intelligent AI/ML Workflow & Model Management System
+## 🚀 AIRML — Intelligent AI/ML Workflow & Model Management System
 
 AIRML is a lightweight and modular AI/ML workflow framework designed to simplify how machine learning models are structured, executed, and experimented with.
 
