@@ -1,5 +1,5 @@
 
-```markdown
+
 ## 🚀 AIRML — Intelligent AI/ML Workflow & Model Management System
 
 AIRML is a lightweight and modular AI/ML workflow framework designed to simplify how machine learning models are structured, executed, and experimented with.
@@ -61,35 +61,6 @@ python main.py
 
 ---
 
-## 🧠 How It Works
-
-AIRML follows a structured sequential pipeline workflow to ensure data flows predictably:
-
-```text
-[ Load Input Data ] ➡️ [ Select ML Model ] ➡️ [ Preprocess Data ] ➡️ [ Run Pipeline ] ➡️ [ Return Predictions ]
-
-```
-
-This modular structure allows you to swap out, modify, or test different models and preprocessing steps without breaking the core application framework.
-
----
-
-## 📌 Example Usage
-
-```python
-from src.pipeline import run_pipeline
-
-# Execute a pipeline using a specific model configuration
-result = run_pipeline(
-    model="linear_regression",
-    input_data=[1, 2, 3, 4]
-)
-
-print(result)
-
-```
-
----
 
 ## 🎯 Use Cases
 
@@ -144,8 +115,5 @@ print(result)
 
 If you like this project, give it a ⭐ on GitHub and feel free to open an issue or pull request to contribute!
 
-```
-
-```
 
 
